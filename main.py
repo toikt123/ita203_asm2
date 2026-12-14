@@ -39,7 +39,7 @@ from auth import (
     verify_password,
     verify_strict_api_key,
 )
-from database import BASE_DIR, engine, get_db
+from database import BASE_DIR, SessionLocal, engine, get_db
 from import_csv import ensure_schema_and_seed
 
 # ==========================================
@@ -68,9 +68,9 @@ def ensure_system_initialized():
     if _system_ready:
         return
     try:
-        ensure_schema_and_seed(auto_import_csv_if_empty=True)
+        db_ok = ensure_schema_and_seed(auto_import_csv_if_empty=True)
         ensure_models_loaded()
-        _system_ready = True
+        _system_ready = bool(db_ok)
     except Exception as e:
         logger.error(f"Lỗi khởi tạo hệ thống ban đầu: {e}")
 
@@ -1225,9 +1225,22 @@ def view_ai_studio_page(
 def health_check():
     ensure_system_initialized()
     try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return {"status": "ok", "database": "connected", "service": "ITA203 SmartOrder AI v2.0"}
+        db = SessionLocal()
+        try:
+            counts = {
+                "products": db.query(models.Product).count(),
+                "customers": db.query(models.Customer).count(),
+                "orders": db.query(models.Order).count(),
+                "order_items": db.query(models.OrderItem).count(),
+            }
+        finally:
+            db.close()
+        return {
+            "status": "ok",
+            "database": "connected",
+            "counts": counts,
+            "service": "ITA203 SmartOrder AI v2.0",
+        }
     except Exception as e:
         return {"status": "degraded", "database_error": str(e), "service": "ITA203 SmartOrder AI v2.0"}
 
