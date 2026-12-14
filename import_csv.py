@@ -77,13 +77,13 @@ def ensure_schema_and_seed(auto_import_csv_if_empty: bool = True) -> bool:
             _exec_multi_values_chunks(db, models.User, user_rows)
             logger.info("Đã tạo tài khoản mặc định: admin/admin123 và staff/staff123.")
 
-        # 3. Kiểm tra độc lập từng bảng: nếu customers, orders hoặc order_items chưa có dữ liệu thì nạp bổ sung ngay
+        # 3. Kiểm tra nếu số lượng đơn mẫu chưa nạp đủ (< 500 đơn) thì tự động đồng bộ toàn bộ 1.000+ đơn mẫu lên DB
         if auto_import_csv_if_empty:
             cust_count = db.query(models.Customer).count()
             ord_count = db.query(models.Order).count()
             item_count = db.query(models.OrderItem).count()
 
-            if cust_count == 0 or ord_count == 0 or item_count == 0:
+            if cust_count < 300 or ord_count < 500 or item_count < 500:
                 cust_csv = os.path.join(BASE_DIR, "customers.csv")
                 ord_csv = os.path.join(BASE_DIR, "orders.csv")
                 item_csv = os.path.join(BASE_DIR, "order_items.csv")

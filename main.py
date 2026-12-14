@@ -1343,6 +1343,22 @@ def api_verify_strict_key(api_key: str = Depends(verify_strict_api_key)):
     return {"status": "authorized", "message": "Xác thực X-API-Key hợp lệ!"}
 
 
+@app.post("/api/secure/seed-sample-orders", tags=["Order Logs & Security"])
+def api_seed_sample_orders(api_key: str = Depends(verify_strict_api_key)):
+    """Đồng bộ toàn bộ 1.000+ đơn hàng mẫu từ CSV vào Database (yêu cầu X-API-Key)."""
+    ok = ensure_schema_and_seed(auto_import_csv_if_empty=True)
+    db = SessionLocal()
+    try:
+        counts = {
+            "customers": db.query(models.Customer).count(),
+            "orders": db.query(models.Order).count(),
+            "order_items": db.query(models.OrderItem).count(),
+        }
+    finally:
+        db.close()
+    return {"seeded": ok, "counts": counts}
+
+
 # ==========================================
 # PHẦN 4: REST API CRUD — PRODUCTS, CUSTOMERS, ORDERS
 # ==========================================
