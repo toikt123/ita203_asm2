@@ -2,11 +2,10 @@ fastapi
 uvicorn
 pydantic
 sqlalchemy
-psycopg2-binary
+pg8000
 jinja2
 python-dotenv
 python-multipart
 httpx
 scikit-learn
 joblib
-openai

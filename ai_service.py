@@ -11,52 +11,88 @@ import models
 from database import BASE_DIR, SessionLocal
 from train_model import (
     PRODUCT_CATALOG,
+    get_writable_ml_dir,
     train_and_evaluate_priority_models,
     train_recommender_model,
 )
 
 logger = logging.getLogger("ita203_app")
 
-ML_DIR = os.path.join(BASE_DIR, "ml_models")
-PRIORITY_PKL_PATH = os.path.join(ML_DIR, "priority_model.pkl")
-METRICS_JSON_PATH = os.path.join(ML_DIR, "evaluation_metrics.json")
-RECOMMENDER_PKL_PATH = os.path.join(ML_DIR, "recommender.pkl")
+BUNDLED_ML_DIR = os.path.join(BASE_DIR, "ml_models")
 
 _priority_bundle = None
 _eval_metrics = None
 _recommender_bundle = None
 
 
+def _resolve_model_file(filename: str) -> Optional[str]:
+    writable_path = os.path.join(get_writable_ml_dir(), filename)
+    if os.path.exists(writable_path):
+        return writable_path
+    bundled_path = os.path.join(BUNDLED_ML_DIR, filename)
+    if os.path.exists(bundled_path):
+        return bundled_path
+    return None
+
+
 def ensure_models_loaded(force_reload: bool = False):
-    """Đảm bảo các file .pkl đã tồn tại và được nạp sẵn vào bộ nhớ."""
+    """Đảm bảo các file .pkl tương thích với hệ điều hành/Python hiện tại và được nạp sẵn vào bộ nhớ."""
     global _priority_bundle, _eval_metrics, _recommender_bundle
 
-    if not os.path.exists(PRIORITY_PKL_PATH) or not os.path.exists(METRICS_JSON_PATH):
-        logger.info("Chưa tìm thấy priority_model.pkl, tiến hành huấn luyện tự động...")
-        train_and_evaluate_priority_models()
+    writable_dir = get_writable_ml_dir()
 
-    if not os.path.exists(RECOMMENDER_PKL_PATH):
-        logger.info("Chưa tìm thấy recommender.pkl, tiến hành huấn luyện mô hình gợi ý...")
-        train_recommender_model()
+    if force_reload or _priority_bundle is None or _eval_metrics is None:
+        p_path = _resolve_model_file("priority_model.pkl")
+        m_path = _resolve_model_file("evaluation_metrics.json")
+        loaded_ok = False
+        if p_path and m_path:
+            try:
+                with open(p_path, "rb") as f:
+                    bundle = pickle.load(f)
+                # Kiểm tra chạy thử 1 câu để chắc chắn ABI Cython tương thích giữa Windows/Linux
+                bundle["pipeline"].predict(["Kiểm tra tương thích model"])
+                with open(m_path, "r", encoding="utf-8") as f:
+                    metrics = json.load(f)
+                _priority_bundle = bundle
+                _eval_metrics = metrics
+                loaded_ok = True
+                logger.info(f"Đã load ML model từ {p_path} ({_priority_bundle['best_model_name']})")
+            except Exception as e:
+                logger.warning(f"Model .pkl cần đồng bộ lại với môi trường Python hiện tại ({e}), đang huấn luyện lại...")
 
-    if force_reload or _priority_bundle is None:
-        with open(PRIORITY_PKL_PATH, "rb") as f:
-            _priority_bundle = pickle.load(f)
-        logger.info(f"Đã load ML model từ {PRIORITY_PKL_PATH} ({_priority_bundle['best_model_name']})")
-
-    if force_reload or _eval_metrics is None:
-        with open(METRICS_JSON_PATH, "r", encoding="utf-8") as f:
-            _eval_metrics = json.load(f)
+        if not loaded_ok:
+            train_and_evaluate_priority_models(target_dir=writable_dir)
+            with open(os.path.join(writable_dir, "priority_model.pkl"), "rb") as f:
+                _priority_bundle = pickle.load(f)
+            with open(os.path.join(writable_dir, "evaluation_metrics.json"), "r", encoding="utf-8") as f:
+                _eval_metrics = json.load(f)
+            logger.info(f"Đã huấn luyện & load ML model mới tại {writable_dir}")
 
     if force_reload or _recommender_bundle is None:
-        with open(RECOMMENDER_PKL_PATH, "rb") as f:
-            _recommender_bundle = pickle.load(f)
-        logger.info(f"Đã load Recommender model từ {RECOMMENDER_PKL_PATH}")
+        r_path = _resolve_model_file("recommender.pkl")
+        rec_ok = False
+        if r_path:
+            try:
+                with open(r_path, "rb") as f:
+                    rec_bundle = pickle.load(f)
+                rec_bundle["tfidf_vectorizer"].transform(["laptop"])
+                _recommender_bundle = rec_bundle
+                rec_ok = True
+                logger.info(f"Đã load Recommender model từ {r_path}")
+            except Exception as e:
+                logger.warning(f"Recommender .pkl cần đồng bộ lại ({e}), đang huấn luyện lại...")
+
+        if not rec_ok:
+            train_recommender_model(target_dir=writable_dir)
+            with open(os.path.join(writable_dir, "recommender.pkl"), "rb") as f:
+                _recommender_bundle = pickle.load(f)
+            logger.info(f"Đã huấn luyện & load Recommender model mới tại {writable_dir}")
 
 
 def retrain_all_models() -> dict:
-    train_and_evaluate_priority_models()
-    train_recommender_model()
+    writable_dir = get_writable_ml_dir()
+    train_and_evaluate_priority_models(target_dir=writable_dir)
+    train_recommender_model(target_dir=writable_dir)
     ensure_models_loaded(force_reload=True)
     return _eval_metrics
 
@@ -345,18 +381,24 @@ def generate_priority_email_content(
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     if openai_key and not openai_key.startswith("sk-your-"):
         try:
-            from openai import OpenAI
-
-            client = OpenAI(api_key=openai_key, timeout=15.0)
-            resp = client.chat.completions.create(
-                model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                messages=[
-                    {"role": "system", "content": "Bạn là trợ lý CSKH chuyên nghiệp của ITA203 SmartOrder."},
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=0.6,
+            resp = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {openai_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                    "messages": [
+                        {"role": "system", "content": "Bạn là trợ lý CSKH chuyên nghiệp của ITA203 SmartOrder."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.6,
+                },
+                timeout=15.0,
             )
-            body = resp.choices[0].message.content.strip()
+            resp.raise_for_status()
+            body = resp.json()["choices"][0]["message"]["content"].strip()
             logger.info(f"Đã soạn email tự động bằng OpenAI API cho đơn {order_id}")
             return "openai", subject, body
         except Exception as e:

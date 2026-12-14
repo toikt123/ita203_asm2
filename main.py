@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Quer
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session, joinedload
 
 import models
@@ -39,7 +39,7 @@ from auth import (
     verify_password,
     verify_strict_api_key,
 )
-from database import BASE_DIR, get_db
+from database import BASE_DIR, engine, get_db
 from import_csv import ensure_schema_and_seed
 
 # ==========================================
@@ -60,11 +60,25 @@ logging.basicConfig(
 logger = logging.getLogger("ita203_app")
 
 
+_system_ready = False
+
+
+def ensure_system_initialized():
+    global _system_ready
+    if _system_ready:
+        return
+    try:
+        ensure_schema_and_seed(auto_import_csv_if_empty=True)
+        ensure_models_loaded()
+        _system_ready = True
+    except Exception as e:
+        logger.error(f"Lỗi khởi tạo hệ thống ban đầu: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Ứng dụng ITA203 SmartOrder AI đang khởi động...")
-    ensure_schema_and_seed(auto_import_csv_if_empty=True)
-    ensure_models_loaded()
+    ensure_system_initialized()
     logger.info("Khởi tạo CSDL & nạp mô hình ML (.pkl) hoàn tất.")
     yield
     logger.info("Ứng dụng ITA203 SmartOrder AI ngừng hoạt động.")
@@ -84,6 +98,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def init_on_first_request_middleware(request: Request, call_next):
+    if not _system_ready:
+        ensure_system_initialized()
+    return await call_next(request)
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
@@ -1202,7 +1223,13 @@ def view_ai_studio_page(
 # ==========================================
 @app.get("/health", tags=["System"])
 def health_check():
-    return {"status": "ok", "service": "ITA203 SmartOrder AI v2.0"}
+    ensure_system_initialized()
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "connected", "service": "ITA203 SmartOrder AI v2.0"}
+    except Exception as e:
+        return {"status": "degraded", "database_error": str(e), "service": "ITA203 SmartOrder AI v2.0"}
 
 
 @app.get("/api/stats", tags=["Statistics & Charts"])

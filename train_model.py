@@ -24,7 +24,17 @@ from sklearn.tree import DecisionTreeClassifier
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ML_DIR = os.path.join(BASE_DIR, "ml_models")
-os.makedirs(ML_DIR, exist_ok=True)
+
+
+def get_writable_ml_dir() -> str:
+    target = "/tmp/ml_models" if os.getenv("VERCEL") else ML_DIR
+    try:
+        os.makedirs(target, exist_ok=True)
+        return target
+    except OSError:
+        fallback = "/tmp/ml_models"
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
 
 PRODUCT_CATALOG = [
     {
@@ -279,8 +289,10 @@ def build_training_dataset(output_csv_path: str) -> tuple[list[str], list[str]]:
     return texts, labels
 
 
-def train_and_evaluate_priority_models() -> dict:
-    dataset_path = os.path.join(ML_DIR, "training_orders_dataset.csv")
+def train_and_evaluate_priority_models(target_dir: str = None) -> dict:
+    out_dir = target_dir or get_writable_ml_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    dataset_path = os.path.join(out_dir, "training_orders_dataset.csv")
     texts, labels = build_training_dataset(dataset_path)
 
     X_train, X_test, y_train, y_test = train_test_split(
@@ -369,7 +381,7 @@ def train_and_evaluate_priority_models() -> dict:
         "test_size": len(X_test),
     }
 
-    pkl_path = os.path.join(ML_DIR, "priority_model.pkl")
+    pkl_path = os.path.join(out_dir, "priority_model.pkl")
     with open(pkl_path, "wb") as f:
         pickle.dump(model_bundle, f)
 
@@ -384,7 +396,7 @@ def train_and_evaluate_priority_models() -> dict:
         "models": comparison,
     }
 
-    metrics_path = os.path.join(ML_DIR, "evaluation_metrics.json")
+    metrics_path = os.path.join(out_dir, "evaluation_metrics.json")
     with open(metrics_path, "w", encoding="utf-8") as f:
         json.dump(eval_summary, f, ensure_ascii=False, indent=2)
 
@@ -392,11 +404,13 @@ def train_and_evaluate_priority_models() -> dict:
     return eval_summary
 
 
-def train_recommender_model() -> dict:
+def train_recommender_model(target_dir: str = None) -> dict:
     """
     Huấn luyện mô hình Gợi ý sản phẩm Hybrid (Co-occurrence Market Basket + TF-IDF Content Similarity)
     từ dữ liệu thực tế trong order_items.csv (1.353 dòng) và danh mục 15 sản phẩm.
     """
+    out_dir = target_dir or get_writable_ml_dir()
+    os.makedirs(out_dir, exist_ok=True)
     items_csv = os.path.join(BASE_DIR, "order_items.csv")
     order_products = defaultdict(set)
     product_sales_qty = Counter()
@@ -450,7 +464,7 @@ def train_recommender_model() -> dict:
         "trained_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
-    rec_pkl_path = os.path.join(ML_DIR, "recommender.pkl")
+    rec_pkl_path = os.path.join(out_dir, "recommender.pkl")
     with open(rec_pkl_path, "wb") as f:
         pickle.dump(recommender_bundle, f)
 
