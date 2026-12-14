@@ -1,0 +1,401 @@
+{% extends "base.html" %}
+{% block title %}Quản lý & Lọc Đơn hàng - ITA203 SmartOrder AI{% endblock %}
+
+{% block extra_head %}
+<style>
+    .filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+        gap: 12px;
+        align-items: end;
+    }
+    .create-panel {
+        display: block;
+        border: 2px solid #bfdbfe;
+        background: #f8fbff;
+    }
+    .create-panel.collapsed { display: none; }
+    .form-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 14px;
+    }
+    .ai-preview-box {
+        margin-top: 14px;
+        padding: 14px;
+        border-radius: 10px;
+        background: #fff;
+        border: 1px solid #cbd5e1;
+        display: none;
+    }
+    .rec-chips {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+    }
+    .rec-chip {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 0.82rem;
+        cursor: pointer;
+        color: #1e40af;
+    }
+    .rec-chip:hover { background: #dbeafe; }
+    .item-ul { margin: 0; padding-left: 16px; font-size: 0.86rem; }
+    .item-ul li { margin-bottom: 3px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>📦 Quản lý & Tra cứu Đơn hàng Thông minh</h1>
+        <p class="page-subtitle">Tìm kiếm, lọc đa điều kiện trên CSDL PostgreSQL và tạo đơn tích hợp AI phân loại tự động</p>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <a href="/orders/new" class="btn btn-primary">➕ Trang Thêm đơn hàng nhiều SP</a>
+        <button type="button" class="btn btn-outline" onclick="toggleCreatePanel()">Ẩn/Hiện Form tạo nhanh</button>
+        <a href="/export/orders.csv?{{ base_qs }}" class="btn btn-success">📥 Xuất file CSV</a>
+        <a href="/dashboard" class="btn btn-outline">📊 Xem biểu đồ thống kê</a>
+    </div>
+</div>
+
+<!-- 3 Thẻ tóm tắt kết quả theo điều kiện lọc hiện tại -->
+<div class="grid-3">
+    <div class="kpi-card">
+        <div class="kpi-label">Số đơn khớp bộ lọc</div>
+        <div class="kpi-value">{{ "{:,}".format(total_orders) }} đơn</div>
+        <div class="kpi-sub">Hiển thị trang {{ page }} / {{ total_pages }}</div>
+    </div>
+    <div class="kpi-card green">
+        <div class="kpi-label">Tổng giá trị nhóm đang lọc</div>
+        <div class="kpi-value">{{ "{:,}".format(filtered_sum) }}đ</div>
+        <div class="kpi-sub">Tổng cộng theo điều kiện truy vấn</div>
+    </div>
+    <div class="kpi-card red">
+        <div class="kpi-label">Đơn ưu tiên cao (High Priority)</div>
+        <div class="kpi-value">{{ "{:,}".format(filtered_high) }} đơn</div>
+        <div class="kpi-sub">Tự động soạn email phản hồi qua BackgroundTasks</div>
+    </div>
+</div>
+
+<!-- FORM TẠO ĐƠN HÀNG MỚI TÍCH HỢP AI -->
+<div class="card create-panel" id="createOrderPanel">
+    <div class="card-title">
+        <span>✨ Tạo đơn hàng mới — AI Tự động dự đoán Priority & Gợi ý mua kèm</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="toggleCreatePanel()">Đóng ✕</button>
+    </div>
+    <form action="/web/orders" method="POST">
+        <div class="form-grid">
+            <div>
+                <label>Khách hàng *</label>
+                <select name="customer_id" required>
+                    {% for c in customers %}
+                    <option value="{{ c.id }}">{{ c.id }} — {{ c.name }} ({{ c.mobile }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Sản phẩm chính *</label>
+                <select name="product_id" id="mainProdSelect" onchange="onMainProductChange()" required>
+                    {% for p in products %}
+                    <option value="{{ p.id }}" data-price="{{ p.price }}" data-desc="{{ p.name }} - {{ p.description }}">
+                        {{ p.id }} — {{ p.name }} ({{ "{:,}".format(p.price) }}đ)
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Số lượng *</label>
+                <input type="number" name="quantity" id="mainQty" value="1" min="1" required>
+            </div>
+            <div>
+                <label>Đơn giá (VNĐ)</label>
+                <input type="number" name="price" id="mainPrice" value="{{ products[0].price if products else 0 }}" min="0" required>
+            </div>
+            <div>
+                <label>Sản phẩm mua kèm (Tùy chọn / AI Gợi ý)</label>
+                <select name="extra_product_id" id="extraProdSelect">
+                    <option value="">-- Không chọn thêm --</option>
+                    {% for p in products %}
+                    <option value="{{ p.id }}">{{ p.id }} — {{ p.name }} ({{ "{:,}".format(p.price) }}đ)</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>SL sản phẩm mua kèm</label>
+                <input type="number" name="extra_quantity" value="1" min="1">
+            </div>
+            <div>
+                <label>Mức độ ưu tiên (Khuyên dùng AI Auto)</label>
+                <select name="priority">
+                    <option value="Auto" selected>🤖 Auto — Để mô hình ML (.pkl) tự phân loại</option>
+                    <option value="High">High (Ưu tiên cao - Tự động soạn Email)</option>
+                    <option value="Medium">Medium (Tiêu chuẩn)</option>
+                    <option value="Low">Low (Thấp / Không gấp)</option>
+                </select>
+            </div>
+            <div>
+                <label>Ghi chú / Yêu cầu giao vận (AI đọc để phân loại)</label>
+                <input type="text" name="note" id="orderNoteInput" placeholder="VD: Khách VIP cần giao gấp hỏa tốc trong chiều nay...">
+            </div>
+        </div>
+
+        <!-- Khu vực hiển thị gợi ý mua kèm trực tiếp -->
+        <div id="liveRecArea" style="margin-top:12px;">
+            <span class="muted">💡 <strong>AI Gợi ý mua kèm theo sản phẩm đang chọn</strong> (Click để thêm vào ô mua kèm):</span>
+            <div class="rec-chips" id="recChipsContainer"></div>
+        </div>
+
+        <div class="ai-preview-box" id="aiPreviewBox"></div>
+
+        <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary">💾 Lưu & Xử lý Đơn hàng</button>
+            <button type="button" class="btn btn-purple" onclick="previewOrderAI()">🤖 Xem trước kết quả AI Dự đoán & Đánh giá</button>
+        </div>
+    </form>
+</div>
+
+<!-- BỘ LỌC ĐA ĐIỀU KIỆN -->
+<div class="card">
+    <div class="card-title">
+        <span>🔍 Bộ lọc & Tìm kiếm đa điều kiện</span>
+        {% if base_qs and base_qs != 'sort_by=id_desc' %}
+        <a href="/orders" class="btn btn-outline btn-sm">↺ Xóa tất cả bộ lọc</a>
+        {% endif %}
+    </div>
+    <form action="/orders" method="GET">
+        <div class="filter-grid">
+            <div style="grid-column: span 2;">
+                <label>Từ khóa (Mã đơn, Tên/SĐT KH, Sản phẩm, Ghi chú)</label>
+                <input type="text" name="q" value="{{ filters.q }}" placeholder="VD: ORD-00002, Nguyễn, Laptop Dell, PROD-001...">
+            </div>
+            <div>
+                <label>Mức độ ưu tiên</label>
+                <select name="priority">
+                    <option value="">-- Tất cả Priority --</option>
+                    <option value="High" {% if filters.priority == 'High' %}selected{% endif %}>High (Ưu tiên cao)</option>
+                    <option value="Medium" {% if filters.priority == 'Medium' %}selected{% endif %}>Medium (Trung bình)</option>
+                    <option value="Low" {% if filters.priority == 'Low' %}selected{% endif %}>Low (Thấp)</option>
+                </select>
+            </div>
+            <div>
+                <label>Trạng thái đơn</label>
+                <select name="status">
+                    <option value="">-- Tất cả Trạng thái --</option>
+                    {% for st in ['Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'] %}
+                    <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Từ ngày</label>
+                <input type="date" name="date_from" value="{{ filters.date_from }}">
+            </div>
+            <div>
+                <label>Đến ngày</label>
+                <input type="date" name="date_to" value="{{ filters.date_to }}">
+            </div>
+            <div>
+                <label>Tổng tiền từ (VNĐ)</label>
+                <input type="number" name="min_total" value="{{ filters.min_total }}" placeholder="VD: 5000000" min="0">
+            </div>
+            <div>
+                <label>Tổng tiền đến (VNĐ)</label>
+                <input type="number" name="max_total" value="{{ filters.max_total }}" placeholder="VD: 50000000" min="0">
+            </div>
+            <div>
+                <label>Sắp xếp theo</label>
+                <select name="sort_by">
+                    <option value="id_desc" {% if filters.sort_by == 'id_desc' %}selected{% endif %}>Mã đơn mới nhất</option>
+                    <option value="date_desc" {% if filters.sort_by == 'date_desc' %}selected{% endif %}>Ngày đặt mới nhất</option>
+                    <option value="date_asc" {% if filters.sort_by == 'date_asc' %}selected{% endif %}>Ngày đặt cũ nhất</option>
+                    <option value="total_desc" {% if filters.sort_by == 'total_desc' %}selected{% endif %}>Tổng tiền giảm dần</option>
+                    <option value="total_asc" {% if filters.sort_by == 'total_asc' %}selected{% endif %}>Tổng tiền tăng dần</option>
+                </select>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">Áp dụng lọc</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- DANH SÁCH ĐƠN HÀNG -->
+<div class="card">
+    <div class="card-title">
+        <span>📋 Danh sách đơn hàng ({{ "{:,}".format(total_orders) }} kết quả)</span>
+        <span class="muted">Trang {{ page }} / {{ total_pages }}</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Mã đơn</th>
+                    <th>Khách hàng</th>
+                    <th>Sản phẩm đặt mua</th>
+                    <th>Tổng tiền</th>
+                    <th>Ngày đặt</th>
+                    <th>Ưu tiên</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                <tr>
+                    <td>
+                        <a href="/orders/{{ order.id }}"><strong>{{ order.id }}</strong></a>
+                        {% if order.logs %}
+                        <div style="margin-top:4px;">
+                            <span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.72rem;">✉️ AI Email ({{ order.logs|length }})</span>
+                        </div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if order.customer %}
+                            <strong>{{ order.customer.name }}</strong><br>
+                            <span class="muted">{{ order.customer.id }} · {{ order.customer.mobile }}</span><br>
+                            <span class="muted" style="font-size:0.79rem;">{{ order.customer.address }}</span>
+                        {% else %}
+                            {{ order.customer_id }}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if order.items %}
+                        <ul class="item-ul">
+                            {% for item in order.items %}
+                            {% set p_info = prod_map.get(item.product_id) %}
+                            <li>
+                                <strong>{{ p_info.name if p_info else item.product_id }}</strong>
+                                <span class="muted">({{ item.product_id }})</span>
+                                — SL: {{ item.quantity }} × {{ "{:,}".format(item.price) }}đ
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}
+                        <em class="muted">Không có chi tiết</em>
+                        {% endif %}
+                        {% if order.note %}
+                        <div class="muted" style="margin-top:4px; font-style:italic;">📝 {{ order.note }}</div>
+                        {% endif %}
+                    </td>
+                    <td><strong>{{ "{:,}".format(order.total) }}đ</strong></td>
+                    <td>{{ order.order_date.strftime("%Y-%m-%d %H:%M") }}</td>
+                    <td><span class="badge badge-{{ order.priority }}">{{ order.priority }}</span></td>
+                    <td><span class="badge status-{{ order.status }}">{{ order.status }}</span></td>
+                    <td>
+                        <a href="/orders/{{ order.id }}" class="btn btn-outline btn-sm">Chi tiết & AI →</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" style="text-align:center; padding:28px;" class="muted">
+                        Không tìm thấy đơn hàng nào khớp với điều kiện lọc hiện tại.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination">
+        {% set qs_prefix = ('?' ~ base_qs ~ '&') if base_qs else '?' %}
+        {% if page > 1 %}
+        <a href="/orders{{ qs_prefix }}page=1" class="btn btn-outline btn-sm">« Đầu</a>
+        <a href="/orders{{ qs_prefix }}page={{ page - 1 }}" class="btn btn-outline btn-sm">‹ Trước</a>
+        {% endif %}
+        <span class="muted" style="padding: 0 10px;">Trang <strong>{{ page }}</strong> / {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a href="/orders{{ qs_prefix }}page={{ page + 1 }}" class="btn btn-outline btn-sm">Sau ›</a>
+        <a href="/orders{{ qs_prefix }}page={{ total_pages }}" class="btn btn-outline btn-sm">Cuối »</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function toggleCreatePanel() {
+        document.getElementById('createOrderPanel').classList.toggle('collapsed');
+    }
+    window.addEventListener('DOMContentLoaded', onMainProductChange);
+
+    async function onMainProductChange() {
+        const sel = document.getElementById('mainProdSelect');
+        if (!sel || !sel.selectedOptions.length) return;
+        const opt = sel.selectedOptions[0];
+        document.getElementById('mainPrice').value = opt.getAttribute('data-price') || 0;
+
+        try {
+            const res = await fetch('/api/ai/recommend', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({product_id: sel.value, top_k: 3})
+            });
+            const data = await res.json();
+            const container = document.getElementById('recChipsContainer');
+            container.innerHTML = '';
+            (data.recommendations || []).forEach(r => {
+                const chip = document.createElement('div');
+                chip.className = 'rec-chip';
+                chip.innerHTML = `<strong>+ ${r.name}</strong> (${r.price.toLocaleString()}đ) · <em>Khớp ${r.match_score}%</em>`;
+                chip.onclick = () => {
+                    document.getElementById('extraProdSelect').value = r.id;
+                };
+                container.appendChild(chip);
+            });
+        } catch (e) {}
+    }
+
+    async function previewOrderAI() {
+        const sel = document.getElementById('mainProdSelect');
+        const opt = sel.selectedOptions[0];
+        const desc = opt.getAttribute('data-desc') || '';
+        const note = document.getElementById('orderNoteInput').value || '';
+        const qty = parseInt(document.getElementById('mainQty').value || '1', 10);
+        const price = parseInt(document.getElementById('mainPrice').value || '0', 10);
+        const fullText = note ? `${desc}. ${note}` : desc;
+
+        const box = document.getElementById('aiPreviewBox');
+        box.style.display = 'block';
+        box.innerHTML = '⏳ Đang chạy mô hình ML (.pkl) dự đoán & đánh giá...';
+
+        try {
+            const res = await fetch('/api/ai/evaluate', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    product_description: fullText,
+                    total: qty * price,
+                    quantity: qty,
+                    customer_order_count: 1
+                })
+            });
+            const ev = await res.json();
+            box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <strong>🤖 Kết quả ML Dự đoán Priority:</strong>
+                        <span class="badge badge-${ev.predicted_priority}">${ev.predicted_priority}</span>
+                        (Độ tự tin: <strong>${ev.confidence}%</strong> — Model: <em>${ev.prediction_detail.model_name}</em>)
+                    </div>
+                    <div>
+                        <strong>📈 Điểm Đánh giá Đơn hàng AI:</strong>
+                        <strong>${ev.score}/100</strong> (${ev.grade}) · Phân khúc: <strong>${ev.value_tier}</strong>
+                    </div>
+                </div>
+                <div class="muted" style="margin-top:6px;">
+                    <strong>Giải thích:</strong> ${ev.prediction_detail.explanation}<br>
+                    <strong>SLA Khuyến nghị:</strong> ${ev.sla_recommendation}
+                </div>
+            `;
+        } catch (err) {
+            box.innerHTML = '❌ Không thể gọi API dự đoán: ' + err;
+        }
+    }
+</script>
+{% endblock %}

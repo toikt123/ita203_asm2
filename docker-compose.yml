@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:15
+    container_name: ita203_postgres_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ita203_orders}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  web:
+    build: .
+    container_name: ita203_smartorder_web
+    restart: always
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123}@db:5432/${POSTGRES_DB:-ita203_orders}
+      SECRET_KEY: ${SECRET_KEY:-ita203-asm2-super-secret-key-2026}
+      APP_API_KEY: ${APP_API_KEY:-ita203-secret-api-key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8000:8000"
+
+volumes:
+  postgres_data:

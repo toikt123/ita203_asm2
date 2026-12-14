@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Chi tiết Đơn hàng {{ order.id }} - ITA203 SmartOrder AI{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="/orders" class="muted">← Quay lại danh sách đơn hàng</a>
+        <h1 style="margin-top:4px;">
+            Đơn hàng {{ order.id }}
+            <span class="badge badge-{{ order.priority }}">{{ order.priority }} Priority</span>
+            <span class="badge status-{{ order.status }}">{{ order.status }}</span>
+        </h1>
+        <p class="page-subtitle">Ngày đặt: {{ order.order_date.strftime("%Y-%m-%d %H:%M:%S") }} · Tổng thanh toán: <strong>{{ "{:,}".format(order.total) }} VNĐ</strong></p>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <form action="/web/orders/{{ order.id }}/draft-email" method="POST" style="margin:0;">
+            <button type="submit" class="btn btn-purple">✉️ Chạy BackgroundTask AI Soạn Email phản hồi</button>
+        </form>
+        <form action="/web/orders/{{ order.id }}/delete" method="POST" style="margin:0;" onsubmit="return confirm('Bạn chắc chắn muốn xóa đơn hàng {{ order.id }}?');">
+            <button type="submit" class="btn btn-danger">🗑️ Xóa đơn</button>
+        </form>
+    </div>
+</div>
+
+<div class="grid-2">
+    <!-- THÔNG TIN KHÁCH HÀNG, SẢN PHẨM & CẬP NHẬT -->
+    <div>
+        <div class="card">
+            <div class="card-title">👤 Thông tin Khách hàng & Sản phẩm</div>
+            {% if order.customer %}
+            <p style="margin:0 0 12px;">
+                <strong>{{ order.customer.name }}</strong> ({{ order.customer.id }})<br>
+                📞 SĐT: {{ order.customer.mobile }}<br>
+                📍 Địa chỉ: {{ order.customer.address }}<br>
+                <span class="muted">Lịch sử khách hàng: <strong>{{ cust_order_count }} đơn hàng</strong> · Tổng chi tiêu: <strong>{{ "{:,}".format(cust_spent) }}đ</strong></span>
+            </p>
+            {% endif %}
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Sản phẩm</th>
+                        <th>SL</th>
+                        <th>Đơn giá</th>
+                        <th>Thành tiền</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in order.items %}
+                    {% set p = prod_map.get(item.product_id) %}
+                    <tr>
+                        <td>
+                            <strong>{{ p.name if p else item.product_id }}</strong><br>
+                            <span class="muted">{{ item.product_id }}{% if p %} — {{ p.description }}{% endif %}</span>
+                        </td>
+                        <td>{{ item.quantity }}</td>
+                        <td>{{ "{:,}".format(item.price) }}đ</td>
+                        <td><strong>{{ "{:,}".format(item.quantity * item.price) }}đ</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <div class="card-title">⚙️ Cập nhật Trạng thái & Mức độ ưu tiên</div>
+            <form action="/web/orders/{{ order.id }}/update" method="POST">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div>
+                        <label>Trạng thái xử lý</label>
+                        <select name="status">
+                            {% for st in ['Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'] %}
+                            <option value="{{ st }}" {% if order.status == st %}selected{% endif %}>{{ st }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label>Mức độ ưu tiên (Đổi sang High sẽ tự soạn Email)</label>
+                        <select name="priority">
+                            {% for pr in ['High', 'Medium', 'Low'] %}
+                            <option value="{{ pr }}" {% if order.priority == pr %}selected{% endif %}>{{ pr }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label>Ghi chú vận hành</label>
+                    <input type="text" name="note" value="{{ order.note or '' }}" placeholder="Nhập ghi chú xử lý kho hoặc giao vận...">
+                </div>
+                <button type="submit" class="btn btn-primary">Lưu cập nhật</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- KHỐI AI ĐÁNH GIÁ ĐƠN HÀNG & GỢI Ý SẢN PHẨM -->
+    <div>
+        <div class="card" style="border-left: 4px solid #7c3aed;">
+            <div class="card-title">
+                <span>🧠 AI Đánh giá & Phân tích Đơn hàng</span>
+                <span class="badge" style="background:#f5f3ff; color:#6d28d9; font-size:0.88rem;">Điểm AI: {{ evaluation.score }}/100 ({{ evaluation.grade }})</span>
+            </div>
+            <p style="margin:0 0 10px; font-size:0.92rem;">
+                • <strong>Dự đoán từ mô hình ML (.pkl):</strong>
+                <span class="badge badge-{{ evaluation.predicted_priority }}">{{ evaluation.predicted_priority }}</span>
+                (Độ tự tin: <strong>{{ evaluation.confidence }}%</strong> — <em>{{ evaluation.prediction_detail.model_name }}</em>)<br>
+                • <strong>Phân khúc giá trị:</strong> {{ evaluation.value_tier }}<br>
+                • <strong>Cam kết SLA đề xuất:</strong> {{ evaluation.sla_recommendation }}<br>
+                • <strong>Đánh giá rủi ro:</strong> {{ evaluation.risk_assessment }}
+            </p>
+            <div style="background:#f8fafc; padding:12px; border-radius:8px; font-size:0.88rem;">
+                <strong>✅ Hành động gợi ý cho bộ phận vận hành:</strong>
+                <ul style="margin:6px 0 0; padding-left:18px;">
+                    {% for act in evaluation.recommended_actions %}
+                    <li>{{ act }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">💡 AI Gợi ý Sản phẩm Mua kèm / Chăm sóc tiếp theo (Hybrid Recommender)</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                {% for rec in recommendations %}
+                <div style="border:1px solid #e2e8f0; border-radius:10px; padding:11px; background:#fafcff;">
+                    <div style="display:flex; justify-content:space-between; gap:6px;">
+                        <strong style="font-size:0.88rem;">{{ rec.name }}</strong>
+                        <span class="badge" style="background:#ecfdf5; color:#059669;">{{ rec.match_score }}%</span>
+                    </div>
+                    <div style="color:#2563eb; font-weight:700; font-size:0.88rem; margin:4px 0;">{{ "{:,}".format(rec.price) }}đ</div>
+                    <div class="muted" style="font-size:0.78rem;">{{ rec.reason }}</div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- NHẬT KÝ ORDER LOGS (MODULE 3 - BACKGROUND TASKS AUTO EMAIL) -->
+<div class="card">
+    <div class="card-title">
+        <span>📨 Nhật ký Email phản hồi tự động (`OrderLogs` — BackgroundTasks)</span>
+        <span class="muted">{{ order.logs|length }} bản ghi</span>
+    </div>
+    {% if order.logs %}
+        {% for log in order.logs|sort(attribute='id', reverse=True) %}
+        <div style="border:1px solid #e2e8f0; border-radius:10px; padding:15px; margin-bottom:12px; background:#fcfdff;">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <strong>{{ log.subject or 'Email phản hồi tự động' }}</strong>
+                <span class="muted">
+                    Nguồn AI: <strong>{{ log.ai_provider }}</strong> · Trạng thái: <strong>{{ log.status }}</strong> · {{ log.created_at.strftime("%Y-%m-%d %H:%M:%S") }}
+                </span>
+            </div>
+            <pre style="margin:0; white-space:pre-wrap; font-family:inherit; font-size:0.9rem; color:#1e293b; background:#f8fafc; padding:12px; border-radius:8px;">{{ log.content }}</pre>
+        </div>
+        {% endfor %}
+    {% else %}
+        <p class="muted" style="margin:0;">Chưa có email tự động nào cho đơn hàng này. Các đơn có mức ưu tiên <strong>High</strong> sẽ tự động chạy BackgroundTask soạn email, hoặc bạn có thể bấm nút <strong>"Chạy BackgroundTask AI Soạn Email phản hồi"</strong> ở góc trên.</p>
+    {% endif %}
+</div>
+{% endblock %}

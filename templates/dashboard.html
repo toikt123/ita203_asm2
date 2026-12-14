@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}Thống kê & Biểu đồ - ITA203 SmartOrder AI{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+    .chart-box {
+        position: relative;
+        height: 310px;
+        width: 100%;
+    }
+    .year-tabs {
+        display: flex;
+        gap: 8px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>📊 Bảng điều khiển Thống kê & Biểu đồ Phân tích</h1>
+        <p class="page-subtitle">Tổng hợp trực tiếp từ cơ sở dữ liệu PostgreSQL (Doanh thu, Xu hướng tháng, Tỷ lệ Priority & Top Sản phẩm)</p>
+    </div>
+    <div class="year-tabs">
+        <a href="/dashboard" class="btn {% if selected_year == 'all' %}btn-primary{% else %}btn-outline{% endif %} btn-sm">Tất cả thời gian</a>
+        <a href="/dashboard?year=2025" class="btn {% if selected_year == '2025' %}btn-primary{% else %}btn-outline{% endif %} btn-sm">Năm 2025</a>
+        <a href="/dashboard?year=2026" class="btn {% if selected_year == '2026' %}btn-primary{% else %}btn-outline{% endif %} btn-sm">Năm 2026</a>
+    </div>
+</div>
+
+<!-- 4 THẺ KPI -->
+<div class="grid-4">
+    <div class="kpi-card green">
+        <div class="kpi-label">Tổng Doanh thu (Không tính đơn hủy)</div>
+        <div class="kpi-value">{{ "{:,}".format(stats.kpis.total_revenue) }}đ</div>
+        <div class="kpi-sub">Giá trị TB/đơn: {{ "{:,}".format(stats.kpis.avg_order_value) }}đ</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Tổng số Đơn hàng</div>
+        <div class="kpi-value">{{ "{:,}".format(stats.kpis.total_orders) }} đơn</div>
+        <div class="kpi-sub">Đã bán {{ "{:,}".format(stats.kpis.total_items_sold) }} sản phẩm</div>
+    </div>
+    <div class="kpi-card purple">
+        <div class="kpi-label">Tỷ lệ Hoàn thành (Completed)</div>
+        <div class="kpi-value">{{ stats.kpis.completion_rate }}%</div>
+        <div class="kpi-sub">{{ "{:,}".format(stats.kpis.completed_count) }} đơn đã giao thành công</div>
+    </div>
+    <div class="kpi-card red">
+        <div class="kpi-label">Đơn Ưu tiên cao (High Priority)</div>
+        <div class="kpi-value">{{ "{:,}".format(stats.kpis.high_priority_count) }} đơn</div>
+        <div class="kpi-sub">{{ stats.kpis.total_ai_logs }} Email AI lưu trong OrderLogs</div>
+    </div>
+</div>
+
+<!-- HÀNG BIỂU ĐỒ 1: DOANH THU THEO THÁNG & TỶ LỆ PRIORITY -->
+<div class="grid-2">
+    <div class="card">
+        <div class="card-title">📈 Xu hướng Doanh thu & Số lượng Đơn hàng theo Tháng</div>
+        <div class="chart-box">
+            <canvas id="monthlyChart"></canvas>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-title">🎯 Tỷ lệ Đơn hàng theo Mức độ Ưu tiên (Priority)</div>
+        <div class="chart-box">
+            <canvas id="priorityChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- HÀNG BIỂU ĐỒ 2: TOP 10 SẢN PHẨM & PHÂN BỐ TRẠNG THÁI -->
+<div class="grid-2">
+    <div class="card">
+        <div class="card-title">🏆 Top 10 Sản phẩm mang lại Doanh thu cao nhất</div>
+        <div class="chart-box" style="height:340px;">
+            <canvas id="topProductsChart"></canvas>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-title">📦 Phân bố Trạng thái Xử lý Đơn hàng (Status)</div>
+        <div class="chart-box" style="height:340px;">
+            <canvas id="statusChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- BẢNG XẾP HẠNG KHÁCH HÀNG VIP -->
+<div class="card">
+    <div class="card-title">
+        <span>👑 Top Khách hàng VIP có Tổng chi tiêu cao nhất</span>
+        <a href="/customers" class="btn btn-outline btn-sm">Xem toàn bộ {{ stats.kpis.total_customers }} khách hàng →</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Hạng</th>
+                    <th>Mã KH</th>
+                    <th>Họ và tên</th>
+                    <th>Số điện thoại</th>
+                    <th>Số đơn đã đặt</th>
+                    <th>Tổng chi tiêu</th>
+                    <th>Tra cứu</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in stats.top_customers %}
+                <tr>
+                    <td><strong>#{{ loop.index }}</strong></td>
+                    <td>{{ c.id }}</td>
+                    <td><strong>{{ c.name }}</strong></td>
+                    <td>{{ c.mobile }}</td>
+                    <td>{{ c.orders }} đơn</td>
+                    <td style="color:#059669; font-weight:700;">{{ "{:,}".format(c.spent) }}đ</td>
+                    <td>
+                        <a href="/orders?customer_id={{ c.id }}" class="btn btn-outline btn-sm">Xem các đơn của KH</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const chartData = {{ stats.charts | tojson }};
+
+    // 1. Biểu đồ kết hợp Doanh thu (Triệu VNĐ) & Số đơn theo tháng
+    new Chart(document.getElementById('monthlyChart'), {
+        type: 'bar',
+        data: {
+            labels: chartData.monthly_labels,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Doanh thu (Triệu VNĐ)',
+                    data: chartData.monthly_revenues.map(v => Math.round(v / 1000000)),
+                    backgroundColor: 'rgba(37, 99, 235, 0.72)',
+                    borderRadius: 5,
+                    yAxisID: 'y'
+                },
+                {
+                    type: 'line',
+                    label: 'Số lượng đơn',
+                    data: chartData.monthly_orders,
+                    borderColor: '#dc2626',
+                    backgroundColor: '#dc2626',
+                    tension: 0.3,
+                    borderWidth: 2,
+                    yAxisID: 'y1'
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: { position: 'left', title: { display: true, text: 'Triệu VNĐ' } },
+                y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Số đơn' } }
+            }
+        }
+    });
+
+    // 2. Biểu đồ Tỷ lệ Priority
+    new Chart(document.getElementById('priorityChart'), {
+        type: 'doughnut',
+        data: {
+            labels: chartData.priority_labels,
+            datasets: [{
+                data: chartData.priority_counts,
+                backgroundColor: ['#ef4444', '#f59e0b', '#64748b'],
+                borderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+
+    // 3. Biểu đồ Top 10 sản phẩm
+    new Chart(document.getElementById('topProductsChart'), {
+        type: 'bar',
+        data: {
+            labels: chartData.top_product_labels,
+            datasets: [{
+                label: 'Doanh thu (Triệu VNĐ)',
+                data: chartData.top_product_revenues.map(v => Math.round(v / 1000000)),
+                backgroundColor: 'rgba(124, 58, 237, 0.78)',
+                borderRadius: 5
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false
+        }
+    });
+
+    // 4. Biểu đồ Phân bố Status
+    new Chart(document.getElementById('statusChart'), {
+        type: 'pie',
+        data: {
+            labels: chartData.status_labels,
+            datasets: [{
+                data: chartData.status_counts,
+                backgroundColor: ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#94a3b8']
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+</script>
+{% endblock %}

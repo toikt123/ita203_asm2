@@ -1,0 +1,360 @@
+{% extends "base.html" %}
+{% block title %}Thêm Đơn hàng mới - ITA203 SmartOrder AI{% endblock %}
+
+{% block extra_head %}
+<style>
+    .cust-mode-tabs {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    .mode-tab {
+        padding: 8px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.88rem;
+        background: #fff;
+        color: #334155;
+    }
+    .mode-tab.active {
+        background: #eff6ff;
+        border-color: #2563eb;
+        color: #1d4ed8;
+    }
+    .item-row {
+        display: grid;
+        grid-template-columns: 2.6fr 0.8fr 1.2fr 1.2fr auto;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 10px;
+    }
+    .rec-box {
+        border: 1px solid #dbeafe;
+        background: #f8fbff;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 10px;
+    }
+    @media (max-width: 768px) {
+        .item-row { grid-template-columns: 1fr; border-bottom: 1px dashed #cbd5e1; padding-bottom: 10px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="/orders" class="muted">← Quay lại danh sách đơn hàng</a>
+        <h1 style="margin-top:4px;">➕ Thêm Đơn Hàng Mới (Tích hợp AI Phân loại & Gợi ý)</h1>
+        <p class="page-subtitle">Hỗ trợ chọn khách hàng cũ hoặc tạo khách hàng mới, thêm nhiều sản phẩm và tự động dự đoán Priority</p>
+    </div>
+</div>
+
+<form action="/web/orders" method="POST" id="fullCreateOrderForm">
+    <input type="hidden" name="customer_mode" id="customerModeInput" value="existing">
+
+    <div class="grid-2">
+        <!-- CỘT TRÁI: KHÁCH HÀNG & CHI TIẾT GIỎ HÀNG -->
+        <div>
+            <div class="card">
+                <div class="card-title">1️⃣ Thông tin Khách hàng</div>
+                <div class="cust-mode-tabs">
+                    <button type="button" class="mode-tab active" id="tabExisting" onclick="switchCustomerMode('existing')">👤 Chọn Khách hàng có sẵn</button>
+                    <button type="button" class="mode-tab" id="tabNew" onclick="switchCustomerMode('new')">✨ Nhập Khách hàng mới</button>
+                </div>
+
+                <div id="existingCustBlock">
+                    <label>Chọn Khách hàng trong hệ thống ({{ customers|length }} KH)</label>
+                    <select name="customer_id" id="existingCustSelect">
+                        {% for c in customers %}
+                        <option value="{{ c.id }}">{{ c.id }} — {{ c.name }} ({{ c.mobile }} · {{ c.address }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div id="newCustBlock" style="display:none;">
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:10px;">
+                        <div>
+                            <label>Họ và tên khách hàng mới *</label>
+                            <input type="text" name="new_customer_name" id="newCustName" placeholder="VD: Nguyễn Hoàng Nam">
+                        </div>
+                        <div>
+                            <label>Số điện thoại *</label>
+                            <input type="text" name="new_customer_mobile" id="newCustMobile" placeholder="VD: 0912345678">
+                        </div>
+                    </div>
+                    <div>
+                        <label>Địa chỉ giao hàng *</label>
+                        <input type="text" name="new_customer_address" id="newCustAddress" placeholder="VD: 45 Lê Lợi, Quận 1, TP. Hồ Chí Minh">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>2️⃣ Danh sách Sản phẩm trong Đơn hàng</span>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="addProductRow()">+ Thêm dòng sản phẩm</button>
+                </div>
+
+                <div class="item-row muted" style="font-weight:700; font-size:0.8rem; margin-bottom:6px;">
+                    <div>SẢN PHẨM</div>
+                    <div>SỐ LƯỢNG</div>
+                    <div>ĐƠN GIÁ (VNĐ)</div>
+                    <div>THÀNH TIỀN</div>
+                    <div>XÓA</div>
+                </div>
+
+                <div id="itemsContainer"></div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:2px solid #e2e8f0; padding-top:14px; margin-top:12px;">
+                    <span style="font-weight:700; font-size:1rem;">Tổng thanh toán tạm tính:</span>
+                    <span id="grandTotalDisplay" style="font-size:1.35rem; font-weight:800; color:#059669;">0 VNĐ</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">3️⃣ Cấu hình Xử lý & Ghi chú Đơn hàng</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div>
+                        <label>Mức độ ưu tiên (`Priority`)</label>
+                        <select name="priority" id="prioritySelect">
+                            <option value="Auto" selected>🤖 Auto — Để mô hình ML (.pkl) tự phân loại</option>
+                            <option value="High">High (Ưu tiên cao - Tự soạn Email VIP)</option>
+                            <option value="Medium">Medium (Tiêu chuẩn)</option>
+                            <option value="Low">Low (Thấp / Không gấp)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Trạng thái ban đầu (`Status`)</label>
+                        <select name="status">
+                            <option value="Pending" selected>Pending (Chờ xử lý)</option>
+                            <option value="Processing">Processing (Đang chuẩn bị hàng)</option>
+                            <option value="Shipped">Shipped (Đang giao)</option>
+                            <option value="Completed">Completed (Đã hoàn tất)</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label>Ghi chú / Yêu cầu của khách hàng (Dữ liệu đầu vào cho AI phân loại & đánh giá)</label>
+                    <textarea name="note" id="noteTextarea" rows="3" placeholder="VD: Khách VIP cần giao gấp hỏa tốc trong 2 giờ chiều nay, đóng gói chống sốc..." oninput="scheduleLiveAIPreview()"></textarea>
+                </div>
+
+                <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+                    <button type="submit" class="btn btn-primary" style="padding:11px 22px; font-size:0.98rem;">💾 Tạo Đơn Hàng Ngay</button>
+                    <button type="button" class="btn btn-purple" onclick="runLiveAIPreview()">🤖 Phân tích AI Dự đoán & Đánh giá ngay</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- CỘT PHẢI: AI DỰ ĐOÁN TRỰC TIẾP & GỢI Ý MUA KÈM -->
+        <div>
+            <div class="card" style="border-left: 4px solid #7c3aed;">
+                <div class="card-title">🧠 Kết quả AI Dự đoán Priority & Đánh giá Đơn hàng</div>
+                <div id="liveEvalResult" class="muted">
+                    Đang phân tích giỏ hàng bằng mô hình <code>priority_model.pkl</code>...
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">💡 AI Gợi ý Sản phẩm Mua kèm (Click để thêm ngay vào đơn)</div>
+                <div id="liveRecommendList"></div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const PRODUCTS = [
+        {% for p in products %}
+        {
+            id: {{ p.id | tojson }},
+            name: {{ p.name | tojson }},
+            price: {{ p.price }},
+            description: {{ p.description | tojson }},
+            category: {{ p.category | tojson }}
+        }{% if not loop.last %},{% endif %}
+        {% endfor %}
+    ];
+    const PROD_MAP = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
+    let previewTimer = null;
+
+    function switchCustomerMode(mode) {
+        document.getElementById('customerModeInput').value = mode;
+        document.getElementById('tabExisting').classList.toggle('active', mode === 'existing');
+        document.getElementById('tabNew').classList.toggle('active', mode === 'new');
+        document.getElementById('existingCustBlock').style.display = mode === 'existing' ? 'block' : 'none';
+        document.getElementById('newCustBlock').style.display = mode === 'new' ? 'block' : 'none';
+        document.getElementById('newCustName').required = (mode === 'new');
+    }
+
+    function addProductRow(selectedPid = null, initQty = 1) {
+        const container = document.getElementById('itemsContainer');
+        const defaultProd = selectedPid && PROD_MAP[selectedPid] ? PROD_MAP[selectedPid] : PRODUCTS[0];
+        if (!defaultProd) return;
+
+        const row = document.createElement('div');
+        row.className = 'item-row';
+
+        const optionsHtml = PRODUCTS.map(p =>
+            `<option value="${p.id}" ${p.id === defaultProd.id ? 'selected' : ''}>${p.id} — ${p.name} (${p.price.toLocaleString()}đ)</option>`
+        ).join('');
+
+        row.innerHTML = `
+            <div>
+                <select name="product_ids" class="row-prod" onchange="onRowProductChanged(this)">${optionsHtml}</select>
+            </div>
+            <div>
+                <input type="number" name="quantities" class="row-qty" value="${initQty}" min="1" oninput="recalcTotals()">
+            </div>
+            <div>
+                <input type="number" name="prices" class="row-price" value="${defaultProd.price}" min="0" oninput="recalcTotals()">
+            </div>
+            <div class="row-subtotal" style="font-weight:700; color:#1e293b;">0đ</div>
+            <div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="removeRow(this)">✕</button>
+            </div>
+        `;
+        container.appendChild(row);
+        recalcTotals();
+    }
+
+    function onRowProductChanged(selectEl) {
+        const row = selectEl.closest('.item-row');
+        const prod = PROD_MAP[selectEl.value];
+        if (prod) {
+            row.querySelector('.row-price').value = prod.price;
+        }
+        recalcTotals();
+    }
+
+    function removeRow(btn) {
+        const container = document.getElementById('itemsContainer');
+        if (container.querySelectorAll('.item-row').length <= 1) {
+            alert('Đơn hàng phải có ít nhất 1 sản phẩm!');
+            return;
+        }
+        btn.closest('.item-row').remove();
+        recalcTotals();
+    }
+
+    function recalcTotals() {
+        let grandTotal = 0;
+        document.querySelectorAll('#itemsContainer .item-row').forEach(row => {
+            const qty = Math.max(1, parseInt(row.querySelector('.row-qty').value || '1', 10));
+            const price = Math.max(0, parseInt(row.querySelector('.row-price').value || '0', 10));
+            const sub = qty * price;
+            grandTotal += sub;
+            row.querySelector('.row-subtotal').textContent = sub.toLocaleString() + 'đ';
+        });
+        document.getElementById('grandTotalDisplay').textContent = grandTotal.toLocaleString() + ' VNĐ';
+        scheduleLiveAIPreview();
+    }
+
+    function scheduleLiveAIPreview() {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => {
+            runLiveAIPreview();
+            refreshRecommendations();
+        }, 300);
+    }
+
+    function collectCartSummary() {
+        let total = 0;
+        let totalQty = 0;
+        let descs = [];
+        let pids = [];
+        document.querySelectorAll('#itemsContainer .item-row').forEach(row => {
+            const pid = row.querySelector('.row-prod').value;
+            const qty = Math.max(1, parseInt(row.querySelector('.row-qty').value || '1', 10));
+            const price = Math.max(0, parseInt(row.querySelector('.row-price').value || '0', 10));
+            total += qty * price;
+            totalQty += qty;
+            pids.push(pid);
+            if (PROD_MAP[pid]) {
+                descs.push(`${PROD_MAP[pid].name} - ${PROD_MAP[pid].description}`);
+            }
+        });
+        const note = document.getElementById('noteTextarea').value.trim();
+        if (note) descs.push(note);
+        return { total, totalQty, fullDesc: descs.join('. '), pids };
+    }
+
+    async function runLiveAIPreview() {
+        const cart = collectCartSummary();
+        const box = document.getElementById('liveEvalResult');
+        try {
+            const res = await fetch('/api/ai/evaluate', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    product_description: cart.fullDesc,
+                    total: cart.total,
+                    quantity: cart.totalQty,
+                    customer_order_count: 1
+                })
+            });
+            const ev = await res.json();
+            box.innerHTML = `
+                <div style="margin-bottom:10px;">
+                    <strong>Dự đoán Priority (.pkl):</strong>
+                    <span class="badge badge-${ev.predicted_priority}" style="font-size:0.9rem;">${ev.predicted_priority}</span>
+                    · Tự tin: <strong>${ev.confidence}%</strong>
+                    <div class="muted" style="margin-top:3px;">Thuật toán: <em>${ev.prediction_detail.model_name}</em></div>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <strong>Điểm Đánh giá Đơn hàng:</strong>
+                    <span style="color:#7c3aed; font-weight:800; font-size:1.05rem;">${ev.score}/100 (${ev.grade})</span><br>
+                    • Phân khúc: <strong>${ev.value_tier}</strong><br>
+                    • SLA đề xuất: <strong>${ev.sla_recommendation}</strong>
+                </div>
+                <div style="background:#f8fafc; padding:10px; border-radius:8px; font-size:0.85rem; color:#334155;">
+                    <strong>Giải thích AI:</strong> ${ev.prediction_detail.explanation}
+                    ${ev.predicted_priority === 'High' ? '<div style="color:#dc2626; font-weight:700; margin-top:5px;">✉️ Đơn High Priority sẽ tự động kích hoạt BackgroundTask soạn Email VIP vào OrderLogs!</div>' : ''}
+                </div>
+            `;
+        } catch (e) {
+            box.innerHTML = 'Không thể tải dự đoán AI: ' + e;
+        }
+    }
+
+    async function refreshRecommendations() {
+        const cart = collectCartSummary();
+        const firstPid = cart.pids[0] || (PRODUCTS[0] && PRODUCTS[0].id);
+        if (!firstPid) return;
+        const container = document.getElementById('liveRecommendList');
+        try {
+            const res = await fetch('/api/ai/recommend', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ product_id: firstPid, top_k: 4 })
+            });
+            const data = await res.json();
+            const recs = (data.recommendations || []).filter(r => !cart.pids.includes(r.id));
+            if (!recs.length) {
+                container.innerHTML = '<span class="muted">Các sản phẩm gợi ý hàng đầu đều đã có trong đơn hàng!</span>';
+                return;
+            }
+            container.innerHTML = recs.map(r => `
+                <div class="rec-box">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <strong style="color:#0f172a;">${r.name}</strong>
+                        <span class="badge" style="background:#dcfce7; color:#166534;">Khớp ${r.match_score}%</span>
+                    </div>
+                    <div style="color:#2563eb; font-weight:700; font-size:0.9rem; margin:4px 0;">${r.price.toLocaleString()} VNĐ</div>
+                    <div class="muted" style="font-size:0.8rem; margin-bottom:8px;">💡 ${r.reason}</div>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="addProductRow('${r.id}', 1)">➕ Thêm sản phẩm này vào đơn</button>
+                </div>
+            `).join('');
+        } catch (e) {}
+    }
+
+    // Khởi tạo sẵn 1 dòng sản phẩm mặc định khi mở trang
+    window.addEventListener('DOMContentLoaded', () => {
+        addProductRow();
+    });
+</script>
+{% endblock %}

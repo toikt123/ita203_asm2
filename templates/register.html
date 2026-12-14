@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng ký tài khoản - ITA203 SmartOrder AI</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: "Segoe UI", system-ui, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #312e81 100%);
+            padding: 20px;
+        }
+        .auth-card {
+            background: #ffffff;
+            width: 100%;
+            max-width: 460px;
+            border-radius: 16px;
+            padding: 30px;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.32);
+        }
+        h1 { margin: 0 0 6px; font-size: 1.45rem; color: #0f172a; }
+        .sub { margin: 0 0 20px; color: #64748b; font-size: 0.9rem; }
+        label { display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 5px; }
+        input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 0.94rem;
+            margin-bottom: 14px;
+        }
+        .btn-submit {
+            width: 100%;
+            padding: 12px;
+            background: #2563eb;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .btn-submit:hover { background: #1d4ed8; }
+        .alert-err { padding: 10px 13px; border-radius: 8px; font-size: 0.88rem; margin-bottom: 15px; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+        .back-link { display: block; text-align: center; margin-top: 16px; font-size: 0.9rem; color: #2563eb; text-decoration: none; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="auth-card">
+        <h1>Đăng ký Tài khoản</h1>
+        <p class="sub">Tạo tài khoản nhân sự quản lý & vận hành đơn hàng AI</p>
+
+        {% if error %}
+        <div class="alert-err">⚠️ {{ error }}</div>
+        {% endif %}
+
+        <form action="/register" method="POST">
+            <label>Họ và tên</label>
+            <input type="text" name="full_name" placeholder="VD: Nguyễn Văn An" required>
+
+            <label>Tên đăng nhập</label>
+            <input type="text" name="username" placeholder="VD: annguyen" required>
+
+            <label>Địa chỉ Email (dùng để khôi phục mật khẩu)</label>
+            <input type="email" name="email" placeholder="VD: an@ita203.edu.vn" required>
+
+            <label>Mật khẩu (tối thiểu 6 ký tự)</label>
+            <input type="password" name="password" required>
+
+            <label>Xác nhận mật khẩu</label>
+            <input type="password" name="confirm_password" required>
+
+            <button type="submit" class="btn-submit">Tạo tài khoản</button>
+        </form>
+
+        <a href="/login" class="back-link">← Quay lại trang Đăng nhập</a>
+    </div>
+</body>
+</html>

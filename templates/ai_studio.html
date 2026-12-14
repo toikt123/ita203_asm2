@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}AI Studio: Dự đoán · Đánh giá · Gợi ý - ITA203 SmartOrder AI{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+    .sample-pills {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 8px 0 12px;
+    }
+    .sample-pill {
+        background: #f1f5f9;
+        border: 1px solid #cbd5e1;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 0.81rem;
+        cursor: pointer;
+    }
+    .sample-pill:hover { background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; }
+    .cm-table th, .cm-table td {
+        text-align: center;
+        border: 1px solid #e2e8f0;
+        padding: 9px;
+    }
+    .cm-diag {
+        background: #dcfce7;
+        color: #166534;
+        font-weight: 800;
+    }
+    .rec-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 12px;
+        margin-top: 14px;
+    }
+    .rec-card {
+        border: 1px solid #dbeafe;
+        background: #f8fbff;
+        border-radius: 10px;
+        padding: 14px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>🤖 AI Studio — Dự đoán · Đánh giá · Gợi ý</h1>
+        <p class="page-subtitle">Tích hợp Scikit-learn (`TfidfVectorizer` + `.pkl`), Đánh giá chỉ số ML & Gợi ý sản phẩm Hybrid</p>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center;">
+        <span class="badge" style="background:#eff6ff; color:#1e40af; padding:7px 12px;">
+            Best Model (.pkl): {{ metrics.best_model_name }} · {{ metrics.dataset_size }} mẫu
+        </span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="retrainModels(this)">🔄 Huấn luyện lại (.pkl)</button>
+    </div>
+</div>
+
+<!-- PHẦN 1: DỰ ĐOÁN PRIORITY & ĐÁNH GIÁ ĐƠN HÀNG TRỰC TIẾP -->
+<div class="grid-2">
+    <div class="card">
+        <div class="card-title">1️⃣ Mô hình Dự đoán Priority & Đánh giá Đơn hàng (Live Test)</div>
+        <div class="muted">Chọn nhanh kịch bản mẫu hoặc tự nhập mô tả sản phẩm & yêu cầu khách hàng:</div>
+        <div class="sample-pills">
+            <span class="sample-pill" onclick="setSample('Laptop Dell XPS 13 Intel Core i7 RAM 16GB SSD 512GB. Khách VIP yêu cầu giao gấp hỏa tốc trong 2 giờ chiều nay', 32500000, 1)">🔥 Mẫu High (VIP Giao gấp)</span>
+            <span class="sample-pill" onclick="setSample('Tai nghe Sony WH-1000XM5 chống ồn Bluetooth 5.2. Giao hàng tiêu chuẩn giờ hành chính về văn phòng', 6490000, 1)">📦 Mẫu Medium (Tiêu chuẩn)</span>
+            <span class="sample-pill" onclick="setSample('Pin sạc dự phòng Anker PowerCore 20000mAh phụ kiện nhỏ không gấp, giao tiết kiệm vào tuần sau', 1150000, 1)">🐢 Mẫu Low (Không gấp)</span>
+        </div>
+
+        <label>Mô tả sản phẩm & Ghi chú đơn hàng (`product_description`)</label>
+        <textarea id="predDesc" rows="3">Laptop Dell XPS 13 mỏng nhẹ Intel Core i7 RAM 16GB SSD 512GB. Khách hàng VIP cần giao gấp hỏa tốc trong ngày</textarea>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-top:10px;">
+            <div>
+                <label>Tổng giá trị đơn (VNĐ)</label>
+                <input type="number" id="predTotal" value="32500000" min="0">
+            </div>
+            <div>
+                <label>Tổng số lượng SP</label>
+                <input type="number" id="predQty" value="1" min="1">
+            </div>
+        </div>
+
+        <div style="margin-top:14px;">
+            <button type="button" class="btn btn-primary" onclick="runPredictAndEvaluate()">🚀 Chạy Dự đoán (.pkl) & Đánh giá AI</button>
+        </div>
+    </div>
+
+    <div class="card" id="predictResultCard">
+        <div class="card-title">📌 Kết quả Dự đoán & Đối chiếu 3 Mô hình ML</div>
+        <div id="predictOutput" class="muted">
+            Bấm <strong>"Chạy Dự đoán (.pkl) & Đánh giá AI"</strong> để xem xác suất phân loại của cả 3 mô hình (Random Forest, Logistic Regression, Decision Tree) cùng Điểm đánh giá đơn hàng.
+        </div>
+    </div>
+</div>
+
+<!-- PHẦN 2: ĐÁNH GIÁ HIỆU NĂNG MÔ HÌNH ML (EVALUATION METRICS & CONFUSION MATRIX) -->
+<div class="card">
+    <div class="card-title">
+        <span>2️⃣ Đánh giá & So sánh Hiệu năng các Mô hình Học máy (Model Evaluation)</span>
+        <span class="muted">Tiền xử lý: {{ metrics.vectorizer_type }} · Train/Test: {{ metrics.train_size }}/{{ metrics.test_size }}</span>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:0;">
+        <div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Thuật toán Phân loại</th>
+                            <th>Accuracy</th>
+                            <th>Precision</th>
+                            <th>Recall</th>
+                            <th>F1-Score</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m_name, m_data in metrics.models.items() %}
+                        <tr {% if m_name == metrics.best_model_name %}style="background:#eff6ff;"{% endif %}>
+                            <td>
+                                <strong>{{ m_name }}</strong>
+                                {% if m_name == metrics.best_model_name %}
+                                <span class="badge" style="background:#2563eb; color:#fff;">Đang dùng (.pkl)</span>
+                                {% endif %}
+                            </td>
+                            <td><strong>{{ "%.2f"|format(m_data.accuracy * 100) }}%</strong></td>
+                            <td>{{ "%.2f"|format(m_data.precision_macro * 100) }}%</td>
+                            <td>{{ "%.2f"|format(m_data.recall_macro * 100) }}%</td>
+                            <td><strong>{{ "%.2f"|format(m_data.f1_macro * 100) }}%</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% set best_m = metrics.models[metrics.best_model_name] %}
+            <h4 style="margin:18px 0 8px; font-size:0.94rem;">Ma trận nhầm lẫn (Confusion Matrix) — {{ metrics.best_model_name }}</h4>
+            <table class="cm-table">
+                <thead>
+                    <tr>
+                        <th>Thực tế \ Dự đoán</th>
+                        {% for lbl in best_m.labels %}
+                        <th>Dự đoán {{ lbl }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in best_m.confusion_matrix %}
+                    {% set r_idx = loop.index0 %}
+                    <tr>
+                        <th>Thực tế {{ best_m.labels[r_idx] }}</th>
+                        {% for val in row %}
+                        <td class="{% if loop.index0 == r_idx %}cm-diag{% endif %}">{{ val }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div>
+            <div style="height:290px; position:relative;">
+                <canvas id="evalChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- PHẦN 3: HỆ THỐNG GỢI Ý SẢN PHẨM HYBRID (RECOMMENDER.PKL) -->
+<div class="card">
+    <div class="card-title">
+        <span>3️⃣ Mô hình Gợi ý Sản phẩm Thông minh (`recommender.pkl` — Co-occurrence + TF-IDF)</span>
+    </div>
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap:14px; align-items:end;">
+        <div>
+            <label>Cách 1: Gợi ý mua kèm theo Sản phẩm</label>
+            <select id="recProductId" onchange="runRecommend('product')">
+                {% for p in products %}
+                <option value="{{ p.id }}">{{ p.id }} — {{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label>Cách 2: Gợi ý cá nhân hóa theo Lịch sử Khách hàng</label>
+            <select id="recCustomerId" onchange="runRecommend('customer')">
+                <option value="">-- Chọn khách hàng để phân tích lịch sử mua --</option>
+                {% for c in customers %}
+                <option value="{{ c.id }}">{{ c.id }} — {{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label>Cách 3: Gợi ý theo Nhu cầu tìm kiếm tiếng Việt</label>
+            <div style="display:flex; gap:8px;">
+                <input type="text" id="recQueryText" placeholder="VD: thiết bị văn phòng chống mỏi lưng, gõ phím...">
+                <button type="button" class="btn btn-purple" onclick="runRecommend('query')" style="white-space:nowrap;">Tìm gợi ý</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="recHistoryBanner" class="muted" style="margin-top:10px;"></div>
+    <div class="rec-grid" id="recResultsGrid"></div>
+</div>
+
+<!-- PHẦN 4: NHẬT KÝ ORDER LOGS GẦN ĐÂY & THÔNG TIN API KEY -->
+<div class="card">
+    <div class="card-title">
+        <span>4️⃣ Nhật ký Tự động Soạn Email AI (`OrderLogs`) & Bảo mật API Key</span>
+        <span class="muted">Header bảo mật Swagger/Postman: <code>X-API-Key: {{ api_key_demo }}</code></span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Mã đơn</th>
+                    <th>Loại tác vụ</th>
+                    <th>Nguồn AI</th>
+                    <th>Tiêu đề Email đã soạn</th>
+                    <th>Thời gian</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for lg in recent_logs %}
+                <tr>
+                    <td>#{{ lg.id }}</td>
+                    <td><a href="/orders/{{ lg.order_id }}"><strong>{{ lg.order_id }}</strong></a></td>
+                    <td>{{ lg.action_type }}</td>
+                    <td><span class="badge" style="background:#f5f3ff; color:#6d28d9;">{{ lg.ai_provider }}</span></td>
+                    <td>{{ lg.subject }}</td>
+                    <td>{{ lg.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="muted">Chưa có bản ghi OrderLogs nào.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const evalMetrics = {{ metrics.models | tojson }};
+    const modelNames = Object.keys(evalMetrics);
+
+    new Chart(document.getElementById('evalChart'), {
+        type: 'bar',
+        data: {
+            labels: modelNames,
+            datasets: [
+                {
+                    label: 'Accuracy (%)',
+                    data: modelNames.map(m => (evalMetrics[m].accuracy * 100).toFixed(2)),
+                    backgroundColor: 'rgba(37, 99, 235, 0.8)'
+                },
+                {
+                    label: 'Precision (%)',
+                    data: modelNames.map(m => (evalMetrics[m].precision_macro * 100).toFixed(2)),
+                    backgroundColor: 'rgba(16, 185, 129, 0.8)'
+                },
+                {
+                    label: 'F1-Score (%)',
+                    data: modelNames.map(m => (evalMetrics[m].f1_macro * 100).toFixed(2)),
+                    backgroundColor: 'rgba(124, 58, 237, 0.8)'
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { min: 70, max: 100, title: { display: true, text: 'Phần trăm (%)' } } }
+        }
+    });
+
+    function setSample(desc, total, qty) {
+        document.getElementById('predDesc').value = desc;
+        document.getElementById('predTotal').value = total;
+        document.getElementById('predQty').value = qty;
+        runPredictAndEvaluate();
+    }
+
+    async function runPredictAndEvaluate() {
+        const desc = document.getElementById('predDesc').value;
+        const total = parseInt(document.getElementById('predTotal').value || '0', 10);
+        const qty = parseInt(document.getElementById('predQty').value || '1', 10);
+        const out = document.getElementById('predictOutput');
+        out.innerHTML = '⏳ Đang phân tích bằng mô hình .pkl...';
+
+        try {
+            const [predRes, evalRes] = await Promise.all([
+                fetch('/api/ai/predict', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({product_description: desc, total: total, quantity: qty})
+                }),
+                fetch('/api/ai/evaluate', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({product_description: desc, total: total, quantity: qty, customer_order_count: 2})
+                })
+            ]);
+            const predData = await predRes.json();
+            const evData = await evalRes.json();
+            const p = predData.primary;
+
+            let rowsHtml = (predData.model_comparison || []).map(m => `
+                <tr>
+                    <td><strong>${m.model_name}</strong></td>
+                    <td><span class="badge badge-${m.predicted_priority}">${m.predicted_priority}</span></td>
+                    <td><strong>${m.confidence}%</strong></td>
+                    <td class="muted">H: ${m.probabilities.High}% · M: ${m.probabilities.Medium}% · L: ${m.probabilities.Low}%</td>
+                </tr>
+            `).join('');
+
+            out.innerHTML = `
+                <div style="background:#f8fafc; padding:12px; border-radius:10px; margin-bottom:12px; color:#0f172a;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <strong>Dự đoán chính thức:</strong>
+                            <span class="badge badge-${p.predicted_priority}" style="font-size:0.92rem;">${p.predicted_priority}</span>
+                            (Tự tin: <strong>${p.confidence}%</strong>)
+                        </div>
+                        <div>
+                            <strong>Điểm đánh giá AI:</strong>
+                            <span style="color:#7c3aed; font-weight:800;">${evData.score}/100 (${evData.grade})</span>
+                        </div>
+                    </div>
+                    <div class="muted" style="margin-top:6px;">
+                        • <strong>Giải thích:</strong> ${p.explanation}<br>
+                        • <strong>Phân khúc:</strong> ${evData.value_tier} · <strong>SLA:</strong> ${evData.sla_recommendation}
+                    </div>
+                </div>
+                <table>
+                    <thead>
+                        <tr><th>Mô hình</th><th>Nhãn</th><th>Độ tự tin</th><th>Phân bố xác suất</th></tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            `;
+        } catch (e) {
+            out.innerHTML = '❌ Lỗi gọi API: ' + e;
+        }
+    }
+
+    async function runRecommend(mode) {
+        let payload = {top_k: 4};
+        if (mode === 'product') {
+            payload.product_id = document.getElementById('recProductId').value;
+        } else if (mode === 'customer') {
+            const cid = document.getElementById('recCustomerId').value;
+            if (!cid) return;
+            payload.customer_id = cid;
+        } else if (mode === 'query') {
+            payload.query_text = document.getElementById('recQueryText').value;
+        }
+
+        const grid = document.getElementById('recResultsGrid');
+        const banner = document.getElementById('recHistoryBanner');
+        grid.innerHTML = '<div class="muted">⏳ Đang truy xuất mô hình gợi ý recommender.pkl...</div>';
+
+        try {
+            const res = await fetch('/api/ai/recommend', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+
+            if (data.customer) {
+                banner.innerHTML = `👤 Khách hàng <strong>${data.customer.name}</strong> (${data.customer.id}) đã từng mua các mã: <strong>${(data.purchased_history || []).join(', ') || 'Chưa có'}</strong> → Dưới đây là các sản phẩm mới phù hợp nhất:`;
+            } else if (mode === 'query' && payload.query_text) {
+                banner.innerHTML = `🔎 Kết quả gợi ý ngữ nghĩa TF-IDF cho nhu cầu: "<strong>${payload.query_text}</strong>"`;
+            } else {
+                banner.innerHTML = `🛒 Các sản phẩm thường được mua kèm nhất với mã <strong>${payload.product_id}</strong>:`;
+            }
+
+            grid.innerHTML = (data.recommendations || []).map(r => `
+                <div class="rec-card">
+                    <div style="display:flex; justify-content:space-between; align-items:start; gap:6px;">
+                        <strong style="color:#0f172a;">${r.name}</strong>
+                        <span class="badge" style="background:#dcfce7; color:#166534;">${r.match_score}%</span>
+                    </div>
+                    <div class="muted" style="font-size:0.78rem; margin:3px 0;">${r.id} · ${r.category}</div>
+                    <div style="color:#2563eb; font-weight:800; margin:6px 0;">${r.price.toLocaleString()} VNĐ</div>
+                    <div style="font-size:0.82rem; color:#334155;">${r.description}</div>
+                    <div class="muted" style="margin-top:8px; font-size:0.79rem; border-top:1px dashed #cbd5e1; padding-top:6px;">
+                        💡 ${r.reason}
+                    </div>
+                </div>
+            `).join('');
+        } catch (e) {
+            grid.innerHTML = '❌ Lỗi tải gợi ý: ' + e;
+        }
+    }
+
+    async function retrainModels(btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang huấn luyện...';
+        try {
+            const res = await fetch('/api/ai/retrain', {method: 'POST'});
+            if (res.ok) {
+                window.location.href = '/ai-studio?msg=Đã+huấn+luyện+lại+và+cập+nhật+file+priority_model.pkl+&+recommender.pkl!';
+            }
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '🔄 Huấn luyện lại (.pkl)';
+        }
+    }
+
+    // Khởi chạy mặc định khi mở trang AI Studio
+    runPredictAndEvaluate();
+    runRecommend('product');
+</script>
+{% endblock %}

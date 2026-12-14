@@ -1,0 +1,159 @@
+{
+  "best_model_name": "Logistic Regression",
+  "vectorizer_type": "TfidfVectorizer (ngram 1-2, sublinear_tf=True)",
+  "trained_at": "2026-12-09 08:38:27",
+  "dataset_size": 1614,
+  "train_size": 1291,
+  "test_size": 323,
+  "class_distribution": {
+    "Low": 458,
+    "Medium": 618,
+    "High": 538
+  },
+  "models": {
+    "Random Forest Classifier": {
+      "accuracy": 0.9474,
+      "precision_macro": 0.947,
+      "recall_macro": 0.9466,
+      "f1_macro": 0.9467,
+      "confusion_matrix": [
+        [
+          101,
+          5,
+          2
+        ],
+        [
+          1,
+          119,
+          4
+        ],
+        [
+          3,
+          2,
+          86
+        ]
+      ],
+      "labels": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "per_class": {
+        "High": {
+          "precision": 0.9619,
+          "recall": 0.9352,
+          "f1_score": 0.9484,
+          "support": 108
+        },
+        "Medium": {
+          "precision": 0.9444,
+          "recall": 0.9597,
+          "f1_score": 0.952,
+          "support": 124
+        },
+        "Low": {
+          "precision": 0.9348,
+          "recall": 0.9451,
+          "f1_score": 0.9399,
+          "support": 91
+        }
+      }
+    },
+    "Logistic Regression": {
+      "accuracy": 0.9474,
+      "precision_macro": 0.95,
+      "recall_macro": 0.9461,
+      "f1_macro": 0.9477,
+      "confusion_matrix": [
+        [
+          102,
+          5,
+          1
+        ],
+        [
+          1,
+          119,
+          4
+        ],
+        [
+          0,
+          6,
+          85
+        ]
+      ],
+      "labels": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "per_class": {
+        "High": {
+          "precision": 0.9903,
+          "recall": 0.9444,
+          "f1_score": 0.9668,
+          "support": 108
+        },
+        "Medium": {
+          "precision": 0.9154,
+          "recall": 0.9597,
+          "f1_score": 0.937,
+          "support": 124
+        },
+        "Low": {
+          "precision": 0.9444,
+          "recall": 0.9341,
+          "f1_score": 0.9392,
+          "support": 91
+        }
+      }
+    },
+    "Decision Tree": {
+      "accuracy": 0.935,
+      "precision_macro": 0.9361,
+      "recall_macro": 0.9339,
+      "f1_macro": 0.9348,
+      "confusion_matrix": [
+        [
+          101,
+          5,
+          2
+        ],
+        [
+          2,
+          117,
+          5
+        ],
+        [
+          1,
+          6,
+          84
+        ]
+      ],
+      "labels": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "per_class": {
+        "High": {
+          "precision": 0.9712,
+          "recall": 0.9352,
+          "f1_score": 0.9528,
+          "support": 108
+        },
+        "Medium": {
+          "precision": 0.9141,
+          "recall": 0.9435,
+          "f1_score": 0.9286,
+          "support": 124
+        },
+        "Low": {
+          "precision": 0.9231,
+          "recall": 0.9231,
+          "f1_score": 0.9231,
+          "support": 91
+        }
+      }
+    }
+  }
+}

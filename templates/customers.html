@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Khách hàng & Danh mục Sản phẩm - ITA203 SmartOrder AI{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>👥 Quản lý Khách hàng & Danh mục Sản phẩm</h1>
+        <p class="page-subtitle">Tra cứu thông tin khách hàng, lịch sử chi tiêu và danh mục 15 thiết bị công nghệ</p>
+    </div>
+</div>
+
+<div class="grid-2">
+    <!-- FORM THÊM KHÁCH HÀNG MỚI -->
+    <div class="card">
+        <div class="card-title">➕ Thêm Khách hàng mới</div>
+        <form action="/web/customers" method="POST">
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                <div>
+                    <label>Họ và tên khách hàng *</label>
+                    <input type="text" name="name" placeholder="VD: Trần Minh Quân" required>
+                </div>
+                <div>
+                    <label>Số điện thoại *</label>
+                    <input type="text" name="mobile" placeholder="VD: 0909123456" required>
+                </div>
+            </div>
+            <div style="margin-bottom:12px;">
+                <label>Địa chỉ giao hàng *</label>
+                <input type="text" name="address" placeholder="VD: 120 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh" required>
+            </div>
+            <button type="submit" class="btn btn-primary">Lưu khách hàng</button>
+        </form>
+    </div>
+
+    <!-- TÌM KIẾM KHÁCH HÀNG -->
+    <div class="card">
+        <div class="card-title">🔍 Tìm kiếm & Lọc Khách hàng</div>
+        <form action="/customers" method="GET">
+            <label>Từ khóa (Mã KH, Họ tên, SĐT, Tỉnh/Thành phố)</label>
+            <div style="display:flex; gap:10px; margin-top:6px;">
+                <input type="text" name="q" value="{{ q }}" placeholder="VD: CUST-0010, Thảo, 0933, Hà Nội, Đà Nẵng...">
+                <button type="submit" class="btn btn-primary" style="white-space:nowrap;">Tìm kiếm</button>
+                {% if q %}
+                <a href="/customers" class="btn btn-outline">Xóa</a>
+                {% endif %}
+            </div>
+        </form>
+        <p class="muted" style="margin-top:14px;">
+            Tổng số khách hàng khớp điều kiện: <strong>{{ total_customers }}</strong> khách hàng.
+        </p>
+    </div>
+</div>
+
+<!-- BẢNG KHÁCH HÀNG -->
+<div class="card">
+    <div class="card-title">
+        <span>📋 Danh sách Khách hàng ({{ total_customers }} KH)</span>
+        <span class="muted">Trang {{ page }} / {{ total_pages }}</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Mã KH</th>
+                    <th>Họ và tên</th>
+                    <th>Số điện thoại</th>
+                    <th>Địa chỉ</th>
+                    <th>Số đơn đã mua</th>
+                    <th>Tổng chi tiêu</th>
+                    <th>Đơn hàng</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in customers %}
+                {% set active_ords = c.orders | rejectattr('status', 'equalto', 'Cancelled') | list %}
+                {% set spent = active_ords | map(attribute='total') | sum %}
+                <tr>
+                    <td><strong>{{ c.id }}</strong></td>
+                    <td><strong>{{ c.name }}</strong></td>
+                    <td>{{ c.mobile }}</td>
+                    <td>{{ c.address }}</td>
+                    <td>{{ c.orders|length }} đơn</td>
+                    <td style="font-weight:700; color:#059669;">{{ "{:,}".format(spent) }}đ</td>
+                    <td>
+                        <a href="/orders?customer_id={{ c.id }}" class="btn btn-outline btn-sm">Lọc đơn của KH →</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="muted" style="text-align:center;">Không tìm thấy khách hàng nào.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination">
+        {% set q_param = ('?q=' ~ q ~ '&') if q else '?' %}
+        {% if page > 1 %}
+        <a href="/customers{{ q_param }}page={{ page - 1 }}" class="btn btn-outline btn-sm">‹ Trang trước</a>
+        {% endif %}
+        <span class="muted">Trang {{ page }} / {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a href="/customers{{ q_param }}page={{ page + 1 }}" class="btn btn-outline btn-sm">Trang sau ›</a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- DANH MỤC 15 SẢN PHẨM -->
+<div class="card">
+    <div class="card-title">🖥️ Danh mục Sản phẩm Công nghệ trong Hệ thống ({{ products|length }} sản phẩm)</div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Mã SP</th>
+                    <th>Tên sản phẩm</th>
+                    <th>Danh mục</th>
+                    <th>Mô tả kỹ thuật (Đầu vào Vector hóa AI)</th>
+                    <th>Đơn giá niêm yết</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td><strong>{{ p.id }}</strong></td>
+                    <td><strong>{{ p.name }}</strong></td>
+                    <td><span class="badge" style="background:#f1f5f9; color:#334155;">{{ p.category }}</span></td>
+                    <td class="muted">{{ p.description }}</td>
+                    <td><strong>{{ "{:,}".format(p.price) }}đ</strong></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
